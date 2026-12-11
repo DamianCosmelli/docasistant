@@ -1,0 +1,107 @@
+name: document-ai-assistant
+
+x-backend: &backend
+  build: ./backend
+  image: document-ai-assistant-backend
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://rag:${POSTGRES_PASSWORD:-rag}@db:5432/rag
+    LLM_BASE_URL: http://litellm:4000
+    LLM_API_KEY: ${LITELLM_MASTER_KEY}
+  volumes:
+    - data:/data
+    - models:/models
+  depends_on:
+    db:
+      condition: service_healthy
+    litellm:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag}
+      POSTGRES_DB: rag
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    # Descarga los modelos la primera vez (puede tardar varios minutos).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama serve &
+        sleep 5
+        ollama pull ${OLLAMA_EMBED_MODEL:-bge-m3}
+        ollama pull ${OLLAMA_CHAT_MODEL:-qwen2.5:7b-instruct}
+        wait
+    healthcheck:
+      test: ["CMD-SHELL", "ollama show ${OLLAMA_EMBED_MODEL:-bge-m3} >/dev/null 2>&1 && ollama show ${OLLAMA_CHAT_MODEL:-qwen2.5:7b-instruct} >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 120
+    restart: unless-stopped
+    # Con GPU NVIDIA (requiere nvidia-container-toolkit), descomentar:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    env_file: .env
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')\""]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    # Para más throughput: docker compose up -d --scale worker=2
+
+  ui:
+    build: ./ui
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  ollama:
+  data:
+  models:

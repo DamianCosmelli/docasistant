@@ -1,0 +1,36 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime data (uploads, generated reports, model caches)
+data/
+uploads/
+models/
+*.log
+
+# Chainlit runtime artifacts (keep .chainlit/config.toml tracked)
+.files/
+.chainlit/translations/
+
+# Docker
+docker-compose.override.yml
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

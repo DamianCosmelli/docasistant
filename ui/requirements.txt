@@ -1,0 +1,5 @@
+chainlit==2.12.0
+httpx>=0.27
+# chainlit -> literalai -> traceloop-sdk todavía usa el nombre viejo LogExporter,
+# removido (renombrado a LogRecordExporter) en opentelemetry-sdk 1.46.0.
+opentelemetry-sdk<1.46.0
